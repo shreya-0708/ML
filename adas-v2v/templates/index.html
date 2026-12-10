@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bharat ADAS - V2V Prototype</title>
+<style>
+:root{--bg:#0b1220;--card:#131c2e;--line:#243049;--tx:#e5eaf3;--mut:#8b97ad;--g:#22c55e;--y:#eab308;--o:#f97316;--r:#ef4444;--b:#38bdf8}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header small{color:var(--mut)}
+nav{display:flex;gap:6px;margin-left:auto}
+nav button,.btn{background:var(--card);color:var(--tx);border:1px solid var(--line);padding:7px 12px;border-radius:8px;cursor:pointer;font-size:13px}
+nav button.on,.btn.pri{background:var(--b);color:#04202e;border-color:var(--b);font-weight:600}
+main{padding:16px 20px;max-width:1280px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.row{display:flex;gap:14px;flex-wrap:wrap}.row>*{flex:1 1 280px}
+label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
+select,input[type=number]{width:100%;background:#0d1627;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px}
+input[type=range]{width:100%}
+canvas{width:100%;border-radius:10px;border:1px solid var(--line);background:#0a1020}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.stat{background:#0d1627;border:1px solid var(--line);border-radius:8px;padding:8px}
+.stat b{display:block;font-size:20px}.stat span{font-size:11px;color:var(--mut)}
+#log{height:170px;overflow:auto;font-size:12px;font-family:ui-monospace,Consolas,monospace;background:#0a1020;border:1px solid var(--line);border-radius:8px;padding:8px}
+#log div{padding:2px 0;border-bottom:1px dashed #1b2740}
+.badge{display:inline-block;padding:6px 14px;border-radius:999px;font-weight:700}
+.lv0{background:var(--g);color:#04200f}.lv1{background:var(--y);color:#2a2000}.lv2{background:var(--o);color:#2a1000}.lv3{background:var(--r);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.bar{height:10px;border-radius:5px;background:#0d1627;overflow:hidden;margin:3px 0 8px}.bar i{display:block;height:100%}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}
+.tab{display:none}.tab.on{display:block}.legend span{margin-right:12px;font-size:12px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🇮🇳 Bharat ADAS <small>V2V collision-risk prototype</small></h1>
+  <nav>
+    <button class="on" data-t="sim">Live V2V simulation</button>
+    <button data-t="manual">Manual risk check</button>
+    <button data-t="model">Model &amp; dataset</button>
+  </nav>
+</header>
+<main>
+
+<!-- ============ SIMULATION ============ -->
+<section id="tab-sim" class="tab on">
+  <div class="card">
+    <div class="row">
+      <div><label>Road (high-traffic corridor)</label><select id="road"></select></div>
+      <div><label>Weather</label><select id="weather"><option>clear</option><option>rain</option><option>fog</option><option>dust</option></select></div>
+      <div><label>Time of day</label><select id="tod"><option>day</option><option>evening</option><option>night</option></select></div>
+      <div><label>Vehicles: <b id="nv">18</b></label><input type="range" id="nveh" min="6" max="40" value="18"></div>
+      <div><label>V2V packet loss: <b id="lv">10</b>%</label><input type="range" id="loss" min="0" max="60" value="10"></div>
+      <div><label>V2V latency: <b id="lt">45</b> ms</label><input type="range" id="lat" min="5" max="500" value="45"></div>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn pri" id="bPause">Pause</button>
+      <button class="btn" id="bCow">+ Stray animal</button>
+      <button class="btn" id="bPot">+ Pothole</button>
+      <button class="btn" id="bBrake">Hard-brake a vehicle</button>
+      <button class="btn" id="bReset">Reset</button>
+    </div>
+  </div>
+  <div class="card">
+    <canvas id="cv" width="1200" height="420"></canvas>
+    <div class="legend" style="margin-top:8px">
+      <span><i class="dot" style="background:var(--g)"></i>Safe</span><span><i class="dot" style="background:var(--y)"></i>Caution</span>
+      <span><i class="dot" style="background:var(--o)"></i>Warning</span><span><i class="dot" style="background:var(--r)"></i>Emergency brake</span>
+      <span style="color:#38bdf8">- - lead-vehicle V2V link</span><span style="color:#e879f9">― hazard relayed via V2V</span>
+      <span style="color:var(--mut)">Road is a 1.2 km loop; top strip = elevation (highs &amp; lows)</span>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card"><div class="stats" id="stats"></div></div>
+    <div class="card"><label>V2V / ADAS alert log</label><div id="log"></div></div>
+  </div>
+</section>
+
+<!-- ============ MANUAL ============ -->
+<section id="tab-manual" class="tab">
+  <div class="card">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <button class="btn" data-p="cow">Cow on highway</button>
+      <button class="btn" data-p="pothole">Pothole in rain</button>
+      <button class="btn" data-p="fog">Hard brake ahead in fog</button>
+      <button class="btn" data-p="safe">Clear road</button>
+    </div>
+    <div class="grid" id="form"></div>
+    <div style="margin-top:12px"><button class="btn pri" id="bPred">Assess risk</button></div>
+  </div>
+  <div class="card" id="out" style="display:none"></div>
+</section>
+
+<!-- ============ MODEL ============ -->
+<section id="tab-model" class="tab">
+  <div class="card" id="mdl">Loading...</div>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const COL=['#22c55e','#eab308','#f97316','#ef4444'];
+const NAMES=['SAFE','CAUTION','WARNING','EMERGENCY BRAKE'];
+let META=null;
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='tab-'+b.dataset.t));
+  if(b.dataset.t==='model')loadModel();
+});
+['nveh','loss','lat'].forEach(id=>$(id).oninput=()=>{ $({nveh:'nv',loss:'lv',lat:'lt'}[id]).textContent=$(id).value; if(id==='nveh')resize(); });
+
+/* ================= SIMULATION ================= */
+const L=1200, LANES=4, ROAD_TOP=130, LANE_H=50, COMM=300, W=1200, H=420;
+const TYPES={
+  two_wheeler:{len:14,w:8,color:'#fbbf24',max:20,brake:5,w_:.42},
+  car:{len:24,w:15,color:'#60a5fa',max:30,brake:7,w_:.28},
+  auto_rickshaw:{len:18,w:13,color:'#34d399',max:15,brake:4,w_:.10},
+  truck:{len:42,w:18,color:'#a78bfa',max:19,brake:4.5,w_:.10},
+  bus:{len:40,w:18,color:'#fb7185',max:23,brake:5,w_:.10}};
+const ANIM={cow:'🐄',dog:'🐕',buffalo:'🐃',goat:'🐐'};
+const ahead=(a,b)=>((b-a)%L+L)%L;
+let S={road:null,meta:null,vehicles:[],animals:[],potholes:[],t:0,paused:false,
+  stats:{emerg:0,strikes:0,phits:0,near:0,links:0},uid:0,log:[],busy:false,pairs:[],relays:[]};
+
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function pickType(){let r=Math.random(),c=0;for(const k in TYPES){c+=TYPES[k].w_;if(r<c)return k}return 'car'}
+function grad(x){const m=S.meta;return Math.max(.8,m.grad*1.8)*Math.sin(2*Math.PI*x/L)}
+function visibility(){const b={clear:800,rain:200,fog:60,dust:150}[$('weather').value];return b*($('tod').value==='night'?.45:1)}
+
+function newVehicle(i,n){
+  const type=pickType(),T=TYPES[type];
+  const flex=type==='two_wheeler'||type==='auto_rickshaw';
+  const lane=flex?rnd(.45,3.55):Math.floor(rnd(0,4))+.5;
+  return {id:++S.uid,type,x:(i/n)*L+rnd(-15,15),lane,laneT:lane,
+    target:Math.min(T.max,S.meta.limit/3.6*rnd(.72,1.0)),speed:0,accel:0,level:0,advice:'',lastLog:-99,rxOk:true,lead:null};
+}
+function spawnAnimal(){
+  S.animals.push({id:++S.uid,type:['cow','cow','dog','buffalo','goat'][Math.floor(Math.random()*5)],
+    x:rnd(0,L),lane:rnd(.5,3.5),dl:rnd(-.15,.15),ttl:rnd(40,90)});
+}
+function spawnPothole(){S.potholes.push({id:++S.uid,x:rnd(0,L),lane:Math.floor(rnd(0,4))+.5+rnd(-.2,.2),depth:rnd(4,20)})}
+function logMsg(txt,lvl){S.log.unshift({t:S.t,txt,lvl});S.log.length=Math.min(S.log.length,40);
+  $('log').innerHTML=S.log.map(l=>`<div style="color:${COL[l.lvl]}">[${l.t.toFixed(0)}s] ${l.txt}</div>`).join('')}
+
+function resetSim(){
+  const m=META.roads[$('road').value];
+  S.road=$('road').value;S.meta=m;S.vehicles=[];S.animals=[];S.potholes=[];S.t=0;S.log=[];S.uid=0;
+  S.stats={emerg:0,strikes:0,phits:0,near:0,links:0};
+  const n=+$('nveh').value;
+  for(let i=0;i<n;i++){const v=newVehicle(i,n);v.speed=v.target*rnd(.7,1);S.vehicles.push(v)}
+  for(let i=0;i<Math.round(m.pothole*30)+3;i++)spawnPothole();
+  for(let i=0;i<Math.round(m.animal*25)+1;i++)spawnAnimal();
+  $('log').innerHTML='';logMsg(`Simulation started on ${S.road} (limit ${m.limit} km/h)`,0);
+}
+function resize(){ // add/remove vehicles live
+  const n=+$('nveh').value;
+  while(S.vehicles.length<n){const v=newVehicle(S.vehicles.length,n);v.speed=v.target*.8;S.vehicles.push(v)}
+  while(S.vehicles.length>n)S.vehicles.pop();
+}
+
+function findLead(v){
+  let best=null,bd=COMM;
+  for(const u of S.vehicles){ if(u===v||Math.abs(u.lane-v.lane)>=.8)continue;
+    const d=ahead(v.x,u.x); if(d>0&&d<bd){bd=d;best=u} }
+  if(!best)return {u:null,gap:300};
+  return {u:best,gap:Math.max(.5,bd-(TYPES[best.type].len+TYPES[v.type].len)/2)};
+}
+
+function step(dt){
+  S.t+=dt;
+  for(const v of S.vehicles){
+    const T=TYPES[v.type];
+    let a;
+    if(v.level>=3)a=-T.brake;else if(v.level===2)a=-T.brake*.5;else if(v.level===1)a=-T.brake*.15;
+    else a=v.speed<v.target?1.5:(Math.random()<.02?-.5:0);
+    if(v.forced>0){a=-T.brake;v.forced-=dt}
+    v.accel=a;v.speed=Math.max(0,v.speed+a*dt);
+    // lane wandering (Indian lane-cutting)
+    if(Math.random()<(T.w_>.3?.004:.0015)){
+      const flex=v.type==='two_wheeler'||v.type==='auto_rickshaw';
+      v.laneT=Math.max(.45,Math.min(3.55,flex?v.lane+rnd(-1,1):Math.round(v.lane-.5+(Math.random()<.5?-1:1))+.5));
+    }
+    if(Math.abs(v.lane-v.laneT)>.02)v.lane+=Math.sign(v.laneT-v.lane)*Math.min(.4*dt,Math.abs(v.laneT-v.lane));
+    v.x=(v.x+v.speed*dt)%L;
+  }
+  // physical constraints
+  for(const v of S.vehicles){
+    const {u,gap}=findLead(v);
+    if(u&&gap<.8){v.speed=Math.min(v.speed,u.speed*.9)}
+    if(u&&gap<3&&!v.nm){S.stats.near++;v.nm=true}if(!u||gap>6)v.nm=false;
+    for(const an of S.animals){
+      const d=ahead(v.x,an.x);
+      if(d<(TYPES[v.type].len/2+2)&&Math.abs(an.lane-v.lane)<.7){
+        if(v.speed>3)S.stats.strikes++; v.speed=0; }
+    }
+    for(const p of S.potholes){
+      const d=ahead(v.x,p.x);
+      if(d<v.speed*dt+.6&&Math.abs(p.lane-v.lane)<.6&&v.lastPh!==p.id){
+        v.lastPh=p.id; if(p.depth>8&&v.speed>8){S.stats.phits++;v.speed*=.7}}
+    }
+  }
+  for(const an of S.animals){an.lane+=an.dl*dt;if(an.lane<.4||an.lane>3.6)an.dl*=-1;an.x=(an.x+rnd(-.2,.3)+L)%L;an.ttl-=dt}
+  S.animals=S.animals.filter(a=>a.ttl>0);
+  while(S.animals.length<Math.round(S.meta.animal*25)+1)spawnAnimal();
+}
+
+/* ---- build features for each vehicle exactly as in the training data ---- */
+function buildRows(){
+  const loss=+$('loss').value,lat=+$('lat').value,weather=$('weather').value,tod=$('tod').value;
+  const vis=visibility(),sensor=Math.min(80,vis*.8);
+  const hz=[...S.animals.map(h=>({h,k:'animal'})),...S.potholes.map(h=>({h,k:'pothole'}))];
+  for(const o of hz)o.seen=S.vehicles.filter(u=>Math.min(ahead(u.x,o.h.x),ahead(o.h.x,u.x))<=sensor);
+  S.pairs=[];S.relays=[];
+  const rows=S.vehicles.map(v=>{
+    v.rxOk=Math.random()*100>=loss&&lat<300;
+    const best={animal:null,pothole:null};let viaV2V=false;
+    for(const o of hz){
+      const d=ahead(v.x,o.h.x);
+      if(d>COMM||Math.abs(o.h.lane-v.lane)>.9)continue;
+      const direct=d<=sensor; let src=null;
+      if(!direct&&v.rxOk)src=o.seen.find(u=>u!==v&&Math.min(ahead(u.x,v.x),ahead(v.x,u.x))<=COMM);
+      if(direct||src){
+        if(!best[o.k]||d<best[o.k].d)best[o.k]={d,h:o.h,relay:!direct,src};
+      }
+    }
+    const an=best.animal,ph=best.pothole;
+    viaV2V=(an&&an.relay)||(ph&&ph.relay)||false;
+    for(const b of [an,ph])if(b&&b.relay&&b.src)S.relays.push([b.src,v]);
+    const {u,gap}=findLead(v);v.lead=u;
+    const braking=u&&u.accel<-2;
+    if(u&&gap<COMM)S.pairs.push([v,u]);
+    const nearby=S.vehicles.filter(o=>o!==v&&Math.min(ahead(v.x,o.x),ahead(o.x,v.x))<=COMM).length;
+    return {road:S.road,vehicle_type:v.type,weather,time_of_day:tod,road_surface:weather==='rain'?'wet':'dry',
+      animal_type:an?an.h.type:'none',speed_kmph:+(v.speed*3.6).toFixed(1),
+      lead_distance_m:+gap.toFixed(1),lead_speed_kmph:u?+(u.speed*3.6).toFixed(1):+(v.speed*3.6).toFixed(1),
+      lead_braking_received:(braking&&v.rxOk)?1:0,v2v_latency_ms:lat,v2v_packet_loss_pct:loss,
+      animal_distance_m:an?+an.d.toFixed(1):999,pothole_distance_m:ph?+ph.d.toFixed(1):999,
+      pothole_depth_cm:ph?+ph.h.depth.toFixed(1):0,gradient_pct:+grad(v.x).toFixed(2),visibility_m:vis,
+      traffic_density_per_km:Math.round(S.meta.dens*S.vehicles.length/18),nearby_vehicles_v2v:Math.min(40,nearby),
+      wrong_way:0,v2v_hazard_alert:viaV2V?1:0};
+  });
+  S.stats.links=S.pairs.length+S.relays.length;
+  return rows;
+}
+
+async function tick(){
+  if(S.paused||S.busy||!S.vehicles.length)return;
+  S.busy=true;
+  try{
+    const vs=S.vehicles.slice(),rows=buildRows();
+    const r=await fetch('/api/predict_batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows})});
+    const data=await r.json();
+    if(data.results)data.results.forEach((res,i)=>{
+      const v=vs[i];if(!v)return;
+      if(res.level===3&&v.level<3)S.stats.emerg++;
+      if(res.level>=2&&(v.level<res.level)&&S.t-v.lastLog>3){
+        v.lastLog=S.t;
+        const nb=rows[i].nearby_vehicles_v2v;
+        logMsg(`V${v.id} (${v.type}) → ${res.advice} | broadcast to ${nb} nearby vehicle(s)`,res.level);
+      }
+      v.level=res.level;v.advice=res.advice;
+    });
+  }catch(e){console.error(e)}
+  S.busy=false;
+}
+
+/* ---- drawing ---- */
+const cv=$('cv'),ctx=cv.getContext('2d');
+const laneY=l=>ROAD_TOP+l*LANE_H;
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  // elevation strip
+  ctx.fillStyle='#0e172a';ctx.fillRect(0,0,W,95);
+  ctx.beginPath();ctx.moveTo(0,95);
+  for(let x=0;x<=L;x+=10)ctx.lineTo(x,50-grad(x)*4*(9/Math.max(S.meta.grad*1.8,.8))*.5);
+  ctx.lineTo(L,95);ctx.closePath();ctx.fillStyle='#1e3a2f';ctx.fill();
+  ctx.fillStyle='#8b97ad';ctx.font='11px system-ui';
+  ctx.fillText(`${S.road}  |  elevation profile (gradient ±${Math.max(.8,S.meta.grad*1.8).toFixed(1)}%)`,8,14);
+  // road
+  ctx.fillStyle='#2b2f36';ctx.fillRect(0,ROAD_TOP,W,LANES*LANE_H);
+  ctx.strokeStyle='#cbd5e1';ctx.setLineDash([18,16]);ctx.lineWidth=1.5;
+  for(let i=1;i<LANES;i++){ctx.beginPath();ctx.moveTo(0,ROAD_TOP+i*LANE_H);ctx.lineTo(W,ROAD_TOP+i*LANE_H);ctx.stroke()}
+  ctx.setLineDash([]);
+  // weather overlay
+  const w=$('weather').value;
+  if(w==='fog'){ctx.fillStyle='rgba(200,210,225,.28)';ctx.fillRect(0,ROAD_TOP-20,W,LANES*LANE_H+40)}
+  if(w==='rain'){ctx.strokeStyle='rgba(120,170,255,.35)';for(let i=0;i<70;i++){const x=(i*97+S.t*160)%W,y=(i*53+S.t*300)%H;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-3,y+10);ctx.stroke()}}
+  if($('tod').value==='night'){ctx.fillStyle='rgba(0,0,20,.35)';ctx.fillRect(0,0,W,H)}
+  // potholes
+  for(const p of S.potholes){ctx.fillStyle='#0b0b0b';ctx.beginPath();ctx.ellipse(p.x,laneY(p.lane%4),6+p.depth/3,4+p.depth/5,0,0,7);ctx.fill();
+    ctx.strokeStyle='#555';ctx.stroke()}
+  // V2V links
+  ctx.lineWidth=1.2;
+  ctx.setLineDash([4,4]);ctx.strokeStyle='#38bdf8';
+  for(const [a,b] of S.pairs){ if(Math.abs(a.x-b.x)<L/2){ctx.beginPath();ctx.moveTo(a.x,laneY(a.lane));ctx.lineTo(b.x,laneY(b.lane));ctx.stroke()} }
+  ctx.setLineDash([]);ctx.strokeStyle='#e879f9';ctx.lineWidth=1.6;
+  for(const [a,b] of S.relays){ if(Math.abs(a.x-b.x)<L/2){ctx.beginPath();ctx.moveTo(a.x,laneY(a.lane)-6);ctx.lineTo(b.x,laneY(b.lane)-6);ctx.stroke()} }
+  // animals
+  ctx.font='20px serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const a of S.animals)ctx.fillText(ANIM[a.type],a.x,laneY(a.lane));
+  // vehicles
+  for(const v of S.vehicles){
+    const T=TYPES[v.type],y=laneY(v.lane);
+    if(v.level>=3){ctx.strokeStyle='rgba(239,68,68,.5)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(v.x,y,18+(S.t*40%40),0,7);ctx.stroke()}
+    ctx.fillStyle=T.color;ctx.fillRect(v.x-T.len/2,y-T.w/2,T.len,T.w);
+    ctx.lineWidth=2.5;ctx.strokeStyle=COL[v.level];ctx.strokeRect(v.x-T.len/2,y-T.w/2,T.len,T.w);
+    if(v.accel<-2){ctx.fillStyle='#ff2020';ctx.fillRect(v.x-T.len/2-3,y-T.w/2,3,T.w)}
+    ctx.fillStyle='#fff';ctx.font='9px system-ui';ctx.fillText('V'+v.id,v.x,y-T.w/2-7);
+  }
+  // stats
+  const avg=S.vehicles.reduce((s,v)=>s+v.speed,0)/Math.max(1,S.vehicles.length)*3.6;
+  const st=S.stats;
+  $('stats').innerHTML=[['Vehicles',S.vehicles.length],['Avg speed km/h',avg.toFixed(0)],['Active V2V links',st.links],
+    ['Emergency brakes',st.emerg],['Near-misses (<3 m)',st.near],['Animal strikes',st.strikes],['Pothole hits',st.phits]]
+    .map(([a,b])=>`<div class="stat"><b>${b}</b><span>${a}</span></div>`).join('');
+}
+let last=performance.now(),acc=0;
+function frame(now){
+  if(META&&S.meta){
+    if(!S.paused){acc+=Math.min(.25,(now-last)/1000);while(acc>=.05){step(.05);acc-=.05}}
+    draw();
+  }
+  last=now;requestAnimationFrame(frame);
+}
+setInterval(tick,400);
+
+$('bPause').onclick=()=>{S.paused=!S.paused;$('bPause').textContent=S.paused?'Resume':'Pause'};
+$('bCow').onclick=()=>{spawnAnimal();const a=S.animals[S.animals.length-1];
+  const v=S.vehicles[Math.floor(Math.random()*S.vehicles.length)];a.x=(v.x+rnd(90,220))%L;a.lane=v.lane;a.dl=0;
+  logMsg(`${a.type} entered the road ahead of V${v.id}`,1)};
+$('bPot').onclick=()=>{spawnPothole();const p=S.potholes[S.potholes.length-1];const v=S.vehicles[Math.floor(Math.random()*S.vehicles.length)];
+  p.x=(v.x+rnd(120,250))%L;p.lane=v.lane;p.depth=rnd(10,20);logMsg(`New deep pothole ahead of V${v.id}`,1)};
+$('bBrake').onclick=()=>{const v=S.vehicles[Math.floor(Math.random()*S.vehicles.length)];v.forced=2.5;logMsg(`V${v.id} hard-brakes (broadcasting brake status via V2V)`,2)};
+$('bReset').onclick=resetSim;
+$('road').onchange=resetSim;
+
+/* ================= MANUAL ================= */
+const FIELDS=[
+['road','select'],['vehicle_type','select',['car','two_wheeler','auto_rickshaw','truck','bus']],
+['weather','select',['clear','rain','fog','dust']],['time_of_day','select',['day','evening','night']],
+['road_surface','select',['dry','wet']],['speed_kmph','num',[0,140]],['lead_distance_m','num',[2,300]],
+['lead_speed_kmph','num',[0,140]],['lead_braking_received','yn'],['animal_type','select',['none','cow','dog','buffalo','goat']],
+['animal_distance_m','num',[5,999]],['pothole_depth_cm','num',[0,25]],['pothole_distance_m','num',[5,999]],
+['gradient_pct','num',[-9,9]],['visibility_m','num',[10,1000]],['traffic_density_per_km','num',[10,250]],
+['nearby_vehicles_v2v','num',[0,40]],['v2v_latency_ms','num',[5,500]],['v2v_packet_loss_pct','num',[0,60]],
+['v2v_hazard_alert','yn'],['wrong_way','yn']];
+const PRESETS={
+ safe:{},
+ cow:{animal_type:'cow',animal_distance_m:45,speed_kmph:70,v2v_hazard_alert:0},
+ pothole:{weather:'rain',road_surface:'wet',visibility_m:200,pothole_depth_cm:16,pothole_distance_m:35,speed_kmph:60,v2v_hazard_alert:1},
+ fog:{weather:'fog',visibility_m:60,speed_kmph:70,lead_distance_m:35,lead_speed_kmph:20,lead_braking_received:1}};
+function buildForm(){
+  $('form').innerHTML=FIELDS.map(([k,t,o])=>{
+    const opts=k==='road'?Object.keys(META.roads):o;
+    let c;
+    if(t==='select')c=`<select id="f_${k}">${opts.map(x=>`<option>${x}</option>`).join('')}</select>`;
+    else if(t==='yn')c=`<select id="f_${k}"><option value="0">No</option><option value="1">Yes</option></select>`;
+    else c=`<input type="number" id="f_${k}" min="${o[0]}" max="${o[1]}" step="any">`;
+    return `<div><label>${k.replace(/_/g,' ')}</label>${c}</div>`}).join('');
+  setForm({});
+}
+function setForm(p){const d={...META.defaults,...p};FIELDS.forEach(([k])=>$('f_'+k).value=d[k])}
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{setForm(PRESETS[b.dataset.p]);assess()});
+async function assess(){
+  const row={};FIELDS.forEach(([k,t])=>{const v=$('f_'+k).value;row[k]=(t==='num'||t==='yn')?+v:v});
+  const r=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)});
+  const d=await r.json();const o=$('out');o.style.display='block';
+  if(d.error){o.innerHTML=`<b style="color:var(--r)">${d.error}</b>`;return}
+  o.innerHTML=`<span class="badge lv${d.level}">${NAMES[d.level]}</span>
+   <p style="font-size:16px">${d.advice}</p>`+
+   d.proba.map((p,i)=>`<div style="font-size:12px;color:var(--mut)">${NAMES[i]} - ${(p*100).toFixed(1)}%</div><div class="bar"><i style="width:${p*100}%;background:${COL[i]}"></i></div>`).join('');
+}
+$('bPred').onclick=assess;
+
+/* ================= MODEL TAB ================= */
+async function loadModel(){
+  const r=await fetch('/api/metrics');if(!r.ok){$('mdl').textContent='Run train_model.py first.';return}
+  const m=await r.json();
+  const cm=m.confusion_matrix;
+  $('mdl').innerHTML=`<h3 style="margin-top:0">Dataset: ${m.rows.toLocaleString()} synthetic rows - Best model: ${m.best_model}</h3>
+  <table><tr><th>Model</th><th>Accuracy</th><th>Macro F1</th><th>Emergency recall</th><th>Train s</th></tr>
+  ${m.models.map(x=>`<tr style="${x.model===m.best_model?'color:#38bdf8;font-weight:600':''}"><td>${x.model}</td><td>${x.accuracy}</td><td>${x.macro_f1}</td><td>${x.emergency_recall}</td><td>${x.train_seconds}</td></tr>`).join('')}</table>
+  <h4>Confusion matrix (rows = actual, cols = predicted)</h4>
+  <table><tr><th></th>${m.labels.map(l=>`<th>${l}</th>`).join('')}</tr>
+  ${cm.map((r,i)=>`<tr><th>${m.labels[i]}</th>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>
+  ${m.top_features.length?`<h4>Top features</h4>`+m.top_features.map(f=>`<div style="font-size:12px;color:var(--mut)">${f.feature}</div><div class="bar"><i style="width:${f.importance/m.top_features[0].importance*100}%;background:var(--b)"></i></div>`).join(''):''}
+  <p style="color:var(--mut);font-size:12px">Class share: ${Object.entries(m.class_share).map(([k,v])=>k+' '+(v*100).toFixed(1)+'%').join(', ')}</p>`;
+}
+
+/* ================= INIT ================= */
+(async()=>{
+  META=await (await fetch('/api/meta')).json();
+  $('road').innerHTML=Object.keys(META.roads).map(r=>`<option>${r}</option>`).join('');
+  buildForm();resetSim();
+  if(!META.model_ready)logMsg('Model not found - run generate_dataset.py and train_model.py',3);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
